@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Bugfixes
+
+* Fix `interpolateParams` writing NaN and ±Inf `float64` arguments as the
+  identifiers `NaN`, `+Inf` and `-Inf`. These values now fall back to a
+  server-side prepared statement, as with `interpolateParams=false`. (#1869)
+
 ## v1.11.0 (2026-11-27)
 
 Changes since v1.10.2.
