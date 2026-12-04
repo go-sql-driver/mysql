@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"testing"
 	"time"
@@ -118,6 +119,23 @@ func TestInterpolateParamsUint64(t *testing.T) {
 	}
 	if q != "SELECT 42" {
 		t.Errorf("Expected uint64 interpolation to work, got q=%#v", q)
+	}
+}
+
+func TestInterpolateParamsNonFiniteFloat(t *testing.T) {
+	mc := &mysqlConn{
+		buf:              newBuffer(),
+		maxAllowedPacket: maxPacketSize,
+		cfg: &Config{
+			InterpolateParams: true,
+		},
+	}
+
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		q, err := mc.interpolateParams("SELECT ?", []driver.Value{v})
+		if err != driver.ErrSkip {
+			t.Errorf("interpolateParams(%v): expected err=driver.ErrSkip, got err=%#v, q=%#v", v, err, q)
+		}
 	}
 }
 
