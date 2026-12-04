@@ -873,11 +873,8 @@ func (rows *textRows) readRow(dest []driver.Value) error {
 				dest[i] = bytesValue(buf)
 			}
 
-		case fieldTypeTiny, fieldTypeShort, fieldTypeInt24, fieldTypeYear, fieldTypeLong:
-			dest[i], err = strconv.ParseInt(string(buf), 10, 64)
-
-		case fieldTypeLongLong:
-			if rows.rs.columns[i].flags&flagUnsigned != 0 {
+		case fieldTypeTiny, fieldTypeShort, fieldTypeInt24, fieldTypeYear, fieldTypeLong, fieldTypeLongLong:
+			if rows.rs.columns[i].fieldType == fieldTypeLongLong && rows.rs.columns[i].flags&flagUnsigned != 0 {
 				n, err := strconv.ParseUint(string(buf), 10, 64)
 				if err != nil {
 					return err
@@ -887,6 +884,8 @@ func (rows *textRows) readRow(dest []driver.Value) error {
 				} else {
 					dest[i] = int64(n)
 				}
+			} else if n, ok := parseTextInt(buf); ok {
+				dest[i] = n
 			} else {
 				dest[i], err = strconv.ParseInt(string(buf), 10, 64)
 			}

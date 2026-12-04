@@ -13,6 +13,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"math"
 )
 
 // readRowPacket handles the common row/error/EOF packet framing. Invalidate the
@@ -231,4 +232,29 @@ func formatBinaryColumnDateTime(col mysqlField, raw []byte) ([]byte, error) {
 		return formatBinaryTime(raw, length)
 	}
 	return formatBinaryDateTime(raw, length)
+}
+
+// parseTextInt parses an integer of a text row with up to 19 digits and an
+// optional "-". It returns false for other values and for values out of the
+// int64 range. Callers parse those with strconv.
+func parseTextInt(b []byte) (int64, bool) {
+	neg := len(b) > 1 && b[0] == '-'
+	if neg {
+		b = b[1:]
+	}
+	if len(b) == 0 || len(b) > 19 {
+		return 0, false
+	}
+	var n uint64 // 19 digits always fit in a uint64
+	for _, c := range b {
+		c -= '0'
+		if c > 9 {
+			return 0, false
+		}
+		n = n*10 + uint64(c)
+	}
+	if neg {
+		return -int64(n), n <= 1<<63
+	}
+	return int64(n), n <= math.MaxInt64
 }

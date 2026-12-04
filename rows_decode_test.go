@@ -17,6 +17,7 @@ import (
 	"io"
 	"math"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -247,6 +248,26 @@ func TestRowsNextEmptyColumnsAllocations(t *testing.T) {
 			if b, ok := v.([]byte); !ok || b == nil || len(b) != 0 {
 				t.Fatalf("binary=%v column %d: got %T(%v), want empty []byte", bp, i, v, v)
 			}
+		}
+	}
+}
+
+func TestParseTextInt(t *testing.T) {
+	for _, tc := range []struct {
+		s    string
+		fast bool // parseTextInt answers; otherwise the caller uses strconv
+	}{
+		{"0", true}, {"-0", true}, {"42", true}, {"-42", true}, {"000123", true},
+		{"9223372036854775807", true}, {"-9223372036854775808", true},
+		{"9223372036854775808", false}, {"-9223372036854775809", false}, {"18446744073709551615", false},
+		{"", false}, {"-", false}, {"+1", false}, {" 1", false}, {"1_000", false}, {"1.5", false},
+	} {
+		got, ok := parseTextInt([]byte(tc.s))
+		if ok != tc.fast {
+			t.Errorf("parseTextInt(%q) ok = %v, want %v", tc.s, ok, tc.fast)
+		}
+		if want, err := strconv.ParseInt(tc.s, 10, 64); ok && (err != nil || got != want) {
+			t.Errorf("parseTextInt(%q) = %d; strconv.ParseInt gives %d, %v", tc.s, got, want, err)
 		}
 	}
 }
