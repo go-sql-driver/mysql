@@ -660,6 +660,22 @@ func TestReadLengthEncodedIntegerTruncated(t *testing.T) {
 			t.Error("empty input: no error")
 		}
 	}
+	// A length longer than the rest of the input, including lengths that do not
+	// fit in an int, is reported as io.EOF.
+	for _, b := range [][]byte{
+		{2, 'a'},
+		{0xfc, 2, 0, 'a'},
+		{0xfe, 0, 0, 0, 0, 0, 0, 0, 0x80, 'a'},
+		{0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		{0xfe, 0xf8, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 'a', 'b'},
+	} {
+		if _, _, _, err := readLengthEncodedString(b); err != io.EOF {
+			t.Errorf("readLengthEncodedString(%x): err = %v, want io.EOF", b, err)
+		}
+		if _, err := skipLengthEncodedString(b); err != io.EOF {
+			t.Errorf("skipLengthEncodedString(%x): err = %v, want io.EOF", b, err)
+		}
+	}
 	for b, want := range map[string]struct {
 		v uint64
 		n int
@@ -730,6 +746,10 @@ func TestMalformedServerPackets(t *testing.T) {
 			{0, 0, 0xfd},       // truncated length prefix in the table
 			{0, 0, 0, 0, 0, 0}, // empty catalog, schema, table, org_table, name, org_name; nothing after
 			{0, 0, 0, 0, 0, 0, 0, 0, 0},
+			// lengths that do not fit in an int
+			{0xfe, 0, 0, 0, 0, 0, 0, 0, 0x80, 'a'},
+			{0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+			{0, 0, 0, 0, 0xfe, 0xf8, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 'a', 'b'},
 		}},
 		{"skip rows (EOF)", func(p []byte) error {
 			mc := newConn(p)
