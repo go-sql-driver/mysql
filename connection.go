@@ -435,6 +435,9 @@ func (mc *mysqlConn) interpolateParams(query string, args []driver.Value) (strin
 		lastChar = currentChar
 	}
 	buf = append(buf, query[lastIdx:]...)
+	if len(buf)+4 > mc.maxAllowedPacket {
+		return "", driver.ErrSkip
+	}
 	if argPos != len(args) {
 		return "", driver.ErrSkip
 	}
