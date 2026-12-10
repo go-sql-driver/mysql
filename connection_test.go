@@ -39,6 +39,22 @@ func TestInterpolateParams(t *testing.T) {
 	}
 }
 
+func TestInterpolateParamsTrailingSQLTooLarge(t *testing.T) {
+	mc := &mysqlConn{
+		buf:              newBuffer(),
+		maxAllowedPacket: 32,
+		cfg: &Config{
+			InterpolateParams: true,
+		},
+	}
+
+	// The argument fits, but the SQL after the last placeholder does not.
+	_, err := mc.interpolateParams("SELECT ?, 'trailing sql that is too long'", []driver.Value{int64(1)})
+	if err != driver.ErrSkip {
+		t.Errorf("Expected driver.ErrSkip, got %v", err)
+	}
+}
+
 func TestInterpolateParamsJSONRawMessage(t *testing.T) {
 	mc := &mysqlConn{
 		buf:              newBuffer(),
