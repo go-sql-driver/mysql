@@ -329,7 +329,10 @@ func (cfg *Config) FormatDSN() string {
 	var buf bytes.Buffer
 
 	// [username[:password]@]
-	if len(cfg.User) > 0 {
+	// The username may be empty (e.g. for the anonymous account), but a
+	// password without one still has to be written; ParseDSN accepts the
+	// ":password@" form and a round trip must not drop the password.
+	if len(cfg.User) > 0 || len(cfg.Passwd) > 0 {
 		buf.WriteString(cfg.User)
 		if len(cfg.Passwd) > 0 {
 			buf.WriteByte(':')
