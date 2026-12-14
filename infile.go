@@ -146,8 +146,11 @@ func (mc *okHandler) handleInFileRequest(name string) (err error) {
 				// get file size
 				if fi, err = file.Stat(); err == nil {
 					rdr = file
-					if fileSize := int(fi.Size()); fileSize < packetSize {
-						packetSize = fileSize
+					// Only a regular file's size tells how much data it has.
+					// A named pipe or other non-regular file may report 0
+					// even when it has data to read.
+					if size := fi.Size(); fi.Mode().IsRegular() && size >= 0 && size < int64(packetSize) {
+						packetSize = int(size)
 					}
 				}
 			}
