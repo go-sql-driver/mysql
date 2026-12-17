@@ -512,8 +512,16 @@ func ParseDSN(dsn string) (cfg *Config, err error) {
 			// left part is empty if i <= 0
 			if i > 0 {
 				// [username[:password]@][protocol[(address)]]
-				// Find the last '@' in dsn[:i]
-				for j = i; j >= 0; j-- {
+				// Find the last '@' in dsn[:i], but not inside the address.
+				// A unix socket address may contain '@', e.g. a Linux
+				// abstract socket like "unix(@mysqld)".
+				end := i
+				if dsn[i-1] == ')' {
+					if k = strings.LastIndexByte(dsn[:i], '('); k >= 0 {
+						end = k
+					}
+				}
+				for j = end; j >= 0; j-- {
 					if dsn[j] == '@' {
 						// username[:password]
 						// Find the first ':' in dsn[:j]

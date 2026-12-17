@@ -90,6 +90,24 @@ var testDSNs = []struct {
 		}),
 	},
 	{
+		in: "user:p@ss@unix(@mysqld)/dbname",
+		out: newTestConfig(func(cfg *Config) {
+			cfg.User = "user"
+			cfg.Passwd = "p@ss"
+			cfg.Net = "unix"
+			cfg.Addr = "@mysqld" // Linux abstract socket
+			cfg.DBName = "dbname"
+		}),
+	},
+	{
+		in: "unix(/run/mysqld@1/mysqld.sock)/dbname",
+		out: newTestConfig(func(cfg *Config) {
+			cfg.Net = "unix"
+			cfg.Addr = "/run/mysqld@1/mysqld.sock"
+			cfg.DBName = "dbname"
+		}),
+	},
+	{
 		in: "user:password@tcp(localhost:5555)/dbname?charset=utf8&tls=true",
 		out: newTestConfig(func(cfg *Config) {
 			cfg.User = "user"
