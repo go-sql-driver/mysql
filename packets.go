@@ -48,9 +48,11 @@ func (mc *mysqlConn) readPacket() ([]byte, error) {
 	// reassembled from several fragments. MySQL's max_allowed_packet applies to
 	// both directions, so a message larger than that is a protocol violation.
 	// Without a cap a peer that never sends the terminating fragment can make
-	// the client buffer unbounded amounts of memory, and the greeting is read
-	// before TLS is established, so an on-path attacker can do it unauthenticated.
-	limit := mc.maxAllowedPacket
+	// the client buffer unbounded amounts of memory.
+	limit := mc.maxRecvPacket
+	if limit <= 0 {
+		limit = mc.maxAllowedPacket
+	}
 	if limit <= 0 {
 		limit = defaultMaxAllowedPacket
 	}
@@ -76,8 +78,8 @@ func (mc *mysqlConn) readPacket() ([]byte, error) {
 		pktLen := getUint24(data[:3])
 		seq := data[3]
 
-		// Reject an oversized packet as soon as its header is read, before any
-		// of its payload is buffered.
+		// Reject an oversized packet as soon as its header is read, before its
+		// payload is read and before it is appended to the reassembled message.
 		if pktLen > 0 && len(prevData)+pktLen > limit {
 			mc.close()
 			mc.log(fmt.Sprintf("received packet of %d bytes, exceeding maxAllowedPacket of %d bytes",

@@ -960,3 +960,41 @@ func TestReadPacketAllowsSplitWithinLimit(t *testing.T) {
 		t.Fatalf("unexpected packet length: expected %d, got %d", maxPacketSize, len(packet))
 	}
 }
+
+func TestReadPacketUsesServerLimitWhenDerived(t *testing.T) {
+	// When maxAllowedPacket=0 the connector stores the server's
+	// max_allowed_packet minus one in maxAllowedPacket, because the server
+	// counts the header against the limit for the send path. For received
+	// packets the server value itself is the limit, so a row of exactly that
+	// size is legal and must not be rejected.
+	for _, tc := range []struct {
+		payload int
+		wantErr bool
+	}{
+		{payload: 64},
+		{payload: 65, wantErr: true},
+	} {
+		conn, mc := newRWMockConn(0)
+		mc.maxAllowedPacket = 63
+		mc.maxRecvPacket = 64
+
+		data := make([]byte, 4+tc.payload)
+		putUint24(data[:3], tc.payload)
+		conn.data = data
+		conn.maxReads = 2
+
+		pkt, err := mc.readPacket()
+		if tc.wantErr {
+			if !errors.Is(err, ErrPktTooLarge) {
+				t.Fatalf("payload %d: expected ErrPktTooLarge, got %v", tc.payload, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("payload %d: unexpected error: %v", tc.payload, err)
+		}
+		if len(pkt) != tc.payload {
+			t.Fatalf("payload %d: got packet of %d bytes", tc.payload, len(pkt))
+		}
+	}
+}

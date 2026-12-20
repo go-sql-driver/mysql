@@ -31,6 +31,7 @@ type mysqlConn struct {
 	compIO           *compIO
 	cfg              *Config
 	maxAllowedPacket int
+	maxRecvPacket    int // largest packet accepted from the server
 	maxWriteSize     int
 	capabilities     capabilityFlag
 	extCapabilities  extendedCapabilityFlag

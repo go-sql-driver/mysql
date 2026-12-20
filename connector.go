@@ -226,6 +226,7 @@ func (c *connector) Connect(ctx context.Context) (driver.Conn, error) {
 	}
 	if mc.cfg.MaxAllowedPacket > 0 {
 		mc.maxAllowedPacket = mc.cfg.MaxAllowedPacket
+		mc.maxRecvPacket = mc.cfg.MaxAllowedPacket
 	} else {
 		// Get max allowed packet size
 		maxap, err := mc.getSystemVar("max_allowed_packet")
@@ -239,6 +240,7 @@ func (c *connector) Connect(ctx context.Context) (driver.Conn, error) {
 			return nil, fmt.Errorf("invalid max_allowed_packet value (%q): %w", maxap, err)
 		}
 		mc.maxAllowedPacket = n - 1
+		mc.maxRecvPacket = n
 	}
 	if mc.maxAllowedPacket < maxPacketSize {
 		mc.maxWriteSize = mc.maxAllowedPacket
