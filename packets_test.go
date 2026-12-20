@@ -899,3 +899,64 @@ func TestHandleErrorPacketConnectionException(t *testing.T) {
 		})
 	}
 }
+
+func TestReadPacketRejectsOversizedPacket(t *testing.T) {
+	conn, mc := newRWMockConn(0)
+	mc.maxAllowedPacket = 32
+
+	// A single fragment whose declared length exceeds maxAllowedPacket. The
+	// header alone is enough to reject it, so none of the 64 payload bytes are
+	// buffered even though the peer sends them.
+	conn.data = append([]byte{0x40, 0x00, 0x00, 0x00}, make([]byte, 64)...)
+	_, err := mc.readPacket()
+	if !errors.Is(err, ErrPktTooLarge) {
+		t.Fatalf("expected ErrPktTooLarge, got %v", err)
+	}
+	if mc.IsValid() {
+		t.Errorf("expected connection to be closed after an oversized packet")
+	}
+}
+
+func TestReadPacketRejectsOversizedReassembly(t *testing.T) {
+	conn, mc := newRWMockConn(0)
+	mc.maxAllowedPacket = maxPacketSize + 8
+
+	// The first fragment is a full protocol packet, so the second one pushes
+	// the reassembled message over the limit.
+	data := make([]byte, maxPacketSize+4+4+16)
+	data[0], data[1], data[2] = 0xff, 0xff, 0xff
+	// Second fragment: 16-byte payload, sequence 1.
+	data[maxPacketSize+4], data[maxPacketSize+5], data[maxPacketSize+6] = 0x10, 0x00, 0x00
+	data[maxPacketSize+7] = 0x01
+	conn.data = data
+
+	_, err := mc.readPacket()
+	if !errors.Is(err, ErrPktTooLarge) {
+		t.Fatalf("expected ErrPktTooLarge, got %v", err)
+	}
+	if mc.IsValid() {
+		t.Errorf("expected connection to be closed after an oversized packet")
+	}
+}
+
+func TestReadPacketAllowsSplitWithinLimit(t *testing.T) {
+	conn, mc := newRWMockConn(0)
+	mc.maxAllowedPacket = 2*maxPacketSize + 16
+
+	data := make([]byte, maxPacketSize+4+4)
+	data[0], data[1], data[2] = 0xff, 0xff, 0xff
+	data[4] = 0x11
+	// Terminating empty fragment, sequence 1.
+	data[maxPacketSize+4], data[maxPacketSize+5], data[maxPacketSize+6] = 0x00, 0x00, 0x00
+	data[maxPacketSize+7] = 0x01
+	conn.data = data
+	conn.maxReads = 3
+
+	packet, err := mc.readPacket()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(packet) != maxPacketSize {
+		t.Fatalf("unexpected packet length: expected %d, got %d", maxPacketSize, len(packet))
+	}
+}
