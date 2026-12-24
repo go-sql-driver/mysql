@@ -1337,6 +1337,32 @@ func TestLongData(t *testing.T) {
 	})
 }
 
+// A parameter of exactly max_allowed_packet bytes is accepted by the server
+// when it is sent with COM_STMT_SEND_LONG_DATA, also with compression.
+func TestLongDataMaxAllowedPacket(t *testing.T) {
+	runTests(t, dsn+"&maxAllowedPacket=0", func(dbt *DBTest) {
+		var maxAllowedPacketSize int
+		if err := dbt.db.QueryRow("SELECT @@max_allowed_packet").Scan(&maxAllowedPacketSize); err != nil {
+			dbt.Fatal(err)
+		}
+		if maxAllowedPacketSize > 64<<20 {
+			dbt.Skipf("max_allowed_packet is %d, too large for this test", maxAllowedPacketSize)
+		}
+
+		dbt.mustExec("CREATE TABLE test (value LONGBLOB)")
+		in := strings.Repeat("a", maxAllowedPacketSize)
+		dbt.mustExec("INSERT INTO test VALUES(?)", in)
+
+		var n int
+		if err := dbt.db.QueryRow("SELECT LENGTH(value) FROM test").Scan(&n); err != nil {
+			dbt.Fatal(err)
+		}
+		if n != len(in) {
+			dbt.Fatalf("LENGTH(value) = %d, want %d", n, len(in))
+		}
+	})
+}
+
 func TestLoadData(t *testing.T) {
 	runTests(t, dsn, func(dbt *DBTest) {
 		verifyLoadDataResult := func() {

@@ -239,6 +239,13 @@ func (c *connector) Connect(ctx context.Context) (driver.Conn, error) {
 			return nil, fmt.Errorf("invalid max_allowed_packet value (%q): %w", maxap, err)
 		}
 		mc.maxAllowedPacket = n - 1
+		if mc.compress {
+			// With compression, the server also counts packet header bytes
+			// against max_allowed_packet. Measured on MySQL 8.0 and MariaDB
+			// 10.11, it accepts payloads up to n-5 bytes below 16 MiB and up
+			// to n-9 bytes for packets split into 16 MiB parts.
+			mc.maxAllowedPacket -= 8
+		}
 	}
 	if mc.maxAllowedPacket < maxPacketSize {
 		mc.maxWriteSize = mc.maxAllowedPacket
