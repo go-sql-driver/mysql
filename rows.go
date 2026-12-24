@@ -185,6 +185,11 @@ func (rows *mysqlRows) nextResultSet() (int, error) {
 	// Remove unread packets from stream
 	if !rows.rs.done {
 		if err := rows.mc.skipRows(); err != nil {
+			if _, ok := err.(*MySQLError); ok {
+				// A server error ends the response, so Close() must not read any further.
+				rows.rs.done = true
+				rows.mc.status = rows.mc.status & (^statusMoreResultsExists)
+			}
 			return 0, err
 		}
 		rows.rs.done = true

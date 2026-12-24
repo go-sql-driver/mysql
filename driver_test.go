@@ -3632,6 +3632,42 @@ func runCallCommand(dbt *DBTest, query, name string) {
 	}
 }
 
+// NextResultSet discards the unread rows. An error among them ends the response.
+func TestErrorInDiscardedRows(t *testing.T) {
+	// readTimeout makes the test fail instead of hang if the driver reads on.
+	runTestsWithMultiStatement(t, dsn+"&readTimeout=10s", func(dbt *DBTest) {
+		ctx := context.Background()
+		conn, err := dbt.db.Conn(ctx)
+		if err != nil {
+			dbt.Fatalf("failed to connect: %v", err)
+		}
+		defer conn.Close()
+
+		// EXP(1000) is out of range: the server sends a row, then an error.
+		rows, err := conn.QueryContext(ctx,
+			"SELECT 1; SELECT EXP(n) FROM (SELECT 1 n UNION ALL SELECT 1000) t")
+		if err != nil {
+			dbt.Fatalf("query failed: %v", err)
+		}
+		defer rows.Close()
+
+		if !rows.NextResultSet() {
+			dbt.Fatalf("expected a second result set: %v", rows.Err())
+		}
+		if rows.NextResultSet() {
+			dbt.Error("unexpected next result set")
+		}
+		if myErr, ok := rows.Err().(*MySQLError); !ok || myErr.Number != 1690 {
+			dbt.Errorf("expected error 1690, got %v", rows.Err())
+		}
+
+		var one int
+		if err := conn.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil {
+			dbt.Errorf("connection is not usable: %v", err)
+		}
+	})
+}
+
 func TestIssue1567(t *testing.T) {
 	// enable TLS.
 	runTests(t, dsn+"&tls=skip-verify", func(dbt *DBTest) {

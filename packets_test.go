@@ -899,3 +899,18 @@ func TestHandleErrorPacketConnectionException(t *testing.T) {
 		})
 	}
 }
+
+// A malformed packet leaves the protocol state unknown, so the result is not marked done.
+func TestNextResultSetMalformedDiscardedRows(t *testing.T) {
+	conn, mc := newRWMockConn(0)
+	conn.data = []byte{1, 0, 0, 0, 0xfe}
+	mc.status = statusMoreResultsExists
+
+	rows := &textRows{mysqlRows{mc: mc}}
+	if err := rows.NextResultSet(); err != ErrMalformPkt {
+		t.Fatalf("expected ErrMalformPkt, got %v", err)
+	}
+	if rows.rs.done {
+		t.Error("result set must not be marked done")
+	}
+}
