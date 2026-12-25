@@ -402,9 +402,13 @@ conn.Raw(func(conn any) error {
   UPDATE point SET x = 1 WHERE y = 2;
   UPDATE point SET x = 2 WHERE y = 3;
   `, nil)
+  if err != nil {
+    return err
+  }
   // Both slices have 2 elements.
   log.Print(res.(mysql.Result).AllRowsAffected())
   log.Print(res.(mysql.Result).AllLastInsertIds())
+  return nil
 })
 ```
 
