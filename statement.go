@@ -132,9 +132,9 @@ func (stmt *mysqlStmt) query(args []driver.Value) (*binaryRows, error) {
 	}
 
 	rows := new(binaryRows)
+	rows.mc = mc
 
 	if resLen > 0 {
-		rows.mc = mc
 		if err := stmt.readColumns(resLen, metadataFollows); err != nil {
 			return nil, err
 		}
