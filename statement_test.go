@@ -12,6 +12,8 @@ import (
 	"bytes"
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
+	"io"
 	"testing"
 )
 
@@ -50,6 +52,142 @@ func TestStmtReadCachedColumns(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStmtQueryLeadingOKMoreResults(t *testing.T) {
+	okPacket := func(seq, affectedRows, insertID byte, status statusFlag) []byte {
+		return makePacket(seq, []byte{iOK, affectedRows, insertID, byte(status), byte(status >> 8), 0, 0})
+	}
+
+	t.Run("result set after OK", func(t *testing.T) {
+		conn, mc := newRWMockConn(0)
+		mc.capabilities = clientDeprecateEOF
+		stmt := mysqlStmt{mc: mc, id: 1}
+
+		colDef := []byte{
+			3, 'd', 'e', 'f', // catalog
+			0,      // schema
+			0,      // table
+			0,      // org_table
+			1, 'n', // name
+			0,          // org_name
+			0x0c,       // fixed fields length
+			0x3f, 0x00, // charset (binary)
+			1, 0, 0, 0, // length
+			byte(fieldTypeTiny),
+			0, 0, // flags
+			0,    // decimals
+			0, 0, // filler
+		}
+		var reply []byte
+		reply = append(reply, okPacket(1, 0, 0, statusMoreResultsExists)...)
+		reply = append(reply, makePacket(2, []byte{1})...)
+		reply = append(reply, makePacket(3, colDef)...)
+		reply = append(reply, makePacket(4, []byte{0x00, 0x00, 42})...)
+		reply = append(reply, makePacket(5, []byte{iEOF, 0, 0, 0, 0, 0, 0})...)
+		conn.queuedReplies = [][]byte{reply}
+
+		rows, err := stmt.Query(nil)
+		if err != nil {
+			t.Fatalf("Query() error = %v", err)
+		}
+		defer rows.Close()
+
+		cols := rows.Columns()
+		if len(cols) != 1 || cols[0] != "n" {
+			t.Fatalf("Columns() = %v, want [n]", cols)
+		}
+		dest := make([]driver.Value, 1)
+		if err := rows.Next(dest); err != nil {
+			t.Fatalf("Next() error = %v", err)
+		}
+		if dest[0] != int64(42) {
+			t.Fatalf("row[0] = %#v, want int64(42)", dest[0])
+		}
+		if err := rows.Next(dest); err != io.EOF {
+			t.Fatalf("second Next() error = %v, want io.EOF", err)
+		}
+		if len(conn.data) != 0 || mc.buf.busy() {
+			t.Fatalf("unread bytes left on connection: conn=%d buf=%d", len(conn.data), mc.buf.len())
+		}
+	})
+
+	t.Run("trailing OK drained", func(t *testing.T) {
+		conn, mc := newRWMockConn(0)
+		mc.capabilities = clientDeprecateEOF
+		stmt := mysqlStmt{mc: mc, id: 1}
+
+		var reply []byte
+		reply = append(reply, okPacket(1, 1, 2, statusMoreResultsExists)...)
+		reply = append(reply, okPacket(2, 3, 7, 0)...)
+		conn.queuedReplies = [][]byte{reply}
+
+		rows, err := stmt.Query(nil)
+		if err != nil {
+			t.Fatalf("Query() error = %v", err)
+		}
+		defer rows.Close()
+
+		if err := rows.Next(nil); err != io.EOF {
+			t.Fatalf("Next() error = %v, want io.EOF", err)
+		}
+		if len(conn.data) != 0 || mc.buf.busy() {
+			t.Fatalf("unread bytes left on connection: conn=%d buf=%d", len(conn.data), mc.buf.len())
+		}
+		affected, _ := mc.result.RowsAffected()
+		insertID, _ := mc.result.LastInsertId()
+		if affected != 3 || insertID != 7 {
+			t.Fatalf("result = (affected=%d, insertID=%d), want (3, 7)", affected, insertID)
+		}
+	})
+
+	t.Run("error after OK", func(t *testing.T) {
+		conn, mc := newRWMockConn(0)
+		mc.capabilities = clientDeprecateEOF
+		stmt := mysqlStmt{mc: mc, id: 1}
+
+		errPkt := []byte{iERR, 0x9a, 0x06, '#', '2', '2', '0', '0', '3', 'b', 'o', 'o', 'm'} // 1690
+		var reply []byte
+		reply = append(reply, okPacket(1, 0, 0, statusMoreResultsExists)...)
+		reply = append(reply, makePacket(2, errPkt)...)
+		conn.queuedReplies = [][]byte{reply}
+
+		rows, err := stmt.query(nil)
+		if rows != nil {
+			t.Fatalf("query() rows = %v, want nil", rows)
+		}
+		var myErr *MySQLError
+		if !errors.As(err, &myErr) || myErr.Number != 1690 {
+			t.Fatalf("query() error = %v, want MySQL error 1690", err)
+		}
+		if mc.status&statusMoreResultsExists != 0 {
+			t.Fatalf("statusMoreResultsExists still set after error: %v", mc.status)
+		}
+		if len(conn.data) != 0 || mc.buf.busy() {
+			t.Fatalf("unread bytes left on connection: conn=%d buf=%d", len(conn.data), mc.buf.len())
+		}
+	})
+
+	t.Run("single OK without more results", func(t *testing.T) {
+		conn, mc := newRWMockConn(0)
+		mc.capabilities = clientDeprecateEOF
+		stmt := mysqlStmt{mc: mc, id: 1}
+		conn.queuedReplies = [][]byte{okPacket(1, 1, 5, 0)}
+
+		rows, err := stmt.Query(nil)
+		if err != nil {
+			t.Fatalf("Query() error = %v", err)
+		}
+		if rows.(*binaryRows).mc != nil {
+			t.Fatalf("rows.mc = %v, want nil", rows.(*binaryRows).mc)
+		}
+		if err := rows.Next(nil); err != io.EOF {
+			t.Fatalf("Next() error = %v, want io.EOF", err)
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+	})
 }
 
 func TestConvertDerivedString(t *testing.T) {
