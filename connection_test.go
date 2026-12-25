@@ -16,6 +16,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -37,6 +38,34 @@ func TestInterpolateParams(t *testing.T) {
 	expected := `SELECT 42+'gopher'`
 	if q != expected {
 		t.Errorf("Expected: %q\nGot: %q", expected, q)
+	}
+}
+
+func TestInterpolateParamsTrailingSQLTooLarge(t *testing.T) {
+	mc := &mysqlConn{
+		buf:              newBuffer(),
+		maxAllowedPacket: 32,
+		cfg: &Config{
+			InterpolateParams: true,
+		},
+	}
+
+	// The argument fits, but the SQL after the last placeholder does not.
+	_, err := mc.interpolateParams("SELECT ?, 'trailing sql that is too long'", []driver.Value{int64(1)})
+	if err != driver.ErrSkip {
+		t.Errorf("Expected driver.ErrSkip, got %v", err)
+	}
+
+	// Boundary: the interpolated query plus the 4 byte margin must fit exactly.
+	const prefix = "SELECT 1, '"
+	pad := strings.Repeat("x", mc.maxAllowedPacket-4-len(prefix)-1)
+	q, err := mc.interpolateParams("SELECT ?, '"+pad+"'", []driver.Value{int64(1)})
+	if err != nil || len(q)+4 != mc.maxAllowedPacket {
+		t.Errorf("Expected largest allowed query to succeed, got len=%d err=%v", len(q), err)
+	}
+	_, err = mc.interpolateParams("SELECT ?, '"+pad+"x'", []driver.Value{int64(1)})
+	if err != driver.ErrSkip {
+		t.Errorf("Expected driver.ErrSkip one byte over the limit, got %v", err)
 	}
 }
 
