@@ -183,6 +183,9 @@ func (c converter) ConvertValue(v any) (driver.Value, error) {
 		}
 		return nil, fmt.Errorf("non-Value type %T returned from Value", sv)
 	}
+	if sv, ok := convertUUID(v); ok {
+		return sv, nil
+	}
 	rv := reflect.ValueOf(v)
 	switch rv.Kind() {
 	case reflect.Ptr:
