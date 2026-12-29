@@ -19,6 +19,7 @@ import (
 	"math"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-sql-driver/mysql/internal/compression"
@@ -372,7 +373,8 @@ func (mc *mysqlConn) handshakeResponseHeader() ([]byte, error) {
 	// Collation ID [1 byte]
 	data[12] = defaultCollationID
 	if cname := mc.cfg.Collation; cname != "" {
-		colID, ok := collations[cname]
+		// Collation names are case-insensitive; the map keys are lower case.
+		colID, ok := collations[strings.ToLower(cname)]
 		if ok {
 			data[12] = colID
 		} else if len(mc.cfg.charsets) == 0 {
