@@ -191,6 +191,47 @@ func TestWriteExecutePacketSendsLongDataBeforeExecute(t *testing.T) {
 	}
 }
 
+func TestWriteExecutePacketSplitsLongData(t *testing.T) {
+	conn, mc := newRWMockConn(42)
+	mc.maxAllowedPacket = 128 // 120 bytes of long data per command.
+	stmt := mysqlStmt{mc: mc, id: 0x12345678, paramCount: 3}
+	blob := make([]byte, 243)
+	for i := range blob {
+		blob[i] = byte(i)
+	}
+	original := bytes.Clone(blob)
+	text := strings.Repeat("a", 120) + strings.Repeat("b", 120)
+	if err := stmt.writeExecutePacket([]driver.Value{blob, int64(1), text}); err != nil {
+		t.Fatal(err)
+	}
+
+	written := conn.written
+	for i, want := range []struct {
+		id   uint16
+		data []byte
+	}{
+		{0, original[:120]},
+		{0, original[120:240]},
+		{0, original[240:]},
+		{2, []byte(text[:120])},
+		{2, []byte(text[120:])},
+	} {
+		n := 11 + len(want.data)
+		if len(written) < n || getUint24(written) != n-4 || written[3] != 0 ||
+			written[4] != comStmtSendLongData || binary.LittleEndian.Uint32(written[5:]) != stmt.id ||
+			binary.LittleEndian.Uint16(written[9:]) != want.id || !bytes.Equal(written[11:n], want.data) {
+			t.Fatalf("unexpected long data packet %d: %x", i, written)
+		}
+		written = written[n:]
+	}
+	if len(written) < 5 || getUint24(written) != len(written)-4 || written[3] != 0 || written[4] != comStmtExecute {
+		t.Fatalf("expected a single execute packet, got %x", written)
+	}
+	if !bytes.Equal(blob, original) {
+		t.Fatal("byte slice argument modified")
+	}
+}
+
 func TestWriteExecutePacketResetsStmtAfterLongDataError(t *testing.T) {
 	conn, mc := newRWMockConn(42)
 	mc.maxAllowedPacket = 128
