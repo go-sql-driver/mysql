@@ -3076,6 +3076,25 @@ func TestContextBeginReadOnly(t *testing.T) {
 	})
 }
 
+func TestVarCharScanType(t *testing.T) {
+	for _, tc := range []struct {
+		collation uint16
+		flags     fieldFlag
+		want      reflect.Type
+	}{
+		{binaryCollationID, flagNotNULL, scanTypeBytes},
+		{binaryCollationID, 0, scanTypeBytes},
+		{defaultCollationID, flagNotNULL, scanTypeString},
+		{defaultCollationID, 0, scanTypeNullString},
+	} {
+		var rows mysqlRows
+		rows.rs.columns = []mysqlField{{fieldType: fieldTypeVarChar, charSet: tc.collation, flags: tc.flags}}
+		if got := rows.ColumnTypeScanType(0); got != tc.want {
+			t.Errorf("%s (flags %d): got %v, want %v", rows.ColumnTypeDatabaseTypeName(0), tc.flags, got, tc.want)
+		}
+	}
+}
+
 func TestRowsColumnTypes(t *testing.T) {
 	niNULL := sql.NullInt64{Int64: 0, Valid: false}
 	ni0 := sql.NullInt64{Int64: 0, Valid: true}
