@@ -204,12 +204,12 @@ func (mf *mysqlField) scanType() reflect.Type {
 		return scanTypeNullFloat
 
 	case fieldTypeBit, fieldTypeTinyBLOB, fieldTypeMediumBLOB, fieldTypeLongBLOB,
-		fieldTypeBLOB, fieldTypeVarString, fieldTypeString, fieldTypeGeometry, fieldTypeVector:
+		fieldTypeBLOB, fieldTypeVarChar, fieldTypeVarString, fieldTypeString, fieldTypeGeometry, fieldTypeVector:
 		if mf.charSet == binaryCollationID {
 			return scanTypeBytes
 		}
 		fallthrough
-	case fieldTypeDecimal, fieldTypeNewDecimal, fieldTypeVarChar,
+	case fieldTypeDecimal, fieldTypeNewDecimal,
 		fieldTypeEnum, fieldTypeSet, fieldTypeJSON, fieldTypeTime:
 		if mf.flags&flagNotNULL != 0 {
 			return scanTypeString
