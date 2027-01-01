@@ -228,6 +228,28 @@ func TestRowsCloseCancelDuringDrain(t *testing.T) {
 	}
 }
 
+func TestPreparePacketTooLarge(t *testing.T) {
+	const query = "SELECT 1"
+	conn, mc := newRWMockConn(0)
+	mc.maxAllowedPacket = len(query) // The command byte puts the packet over the limit.
+
+	if _, err := mc.Prepare(query); err != ErrPktTooLarge {
+		t.Fatalf("expected ErrPktTooLarge, got %v", err)
+	}
+	if conn.writes != 0 || !mc.IsValid() {
+		t.Fatal("oversized prepare should leave the connection unused and valid")
+	}
+}
+
+func TestPrepareWriteError(t *testing.T) {
+	_, mc := newRWMockConn(0)
+	mc.netConn = badConnection{n: 1, err: io.ErrUnexpectedEOF}
+
+	if _, err := mc.Prepare("SELECT 1"); err != driver.ErrBadConn {
+		t.Fatalf("expected driver.ErrBadConn after a partial write, got %v", err)
+	}
+}
+
 func TestPingMarkBadConnection(t *testing.T) {
 	nc := badConnection{err: errors.New("boom")}
 	mc := &mysqlConn{
