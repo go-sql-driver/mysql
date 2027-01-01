@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"database/sql/driver"
 	"encoding/json"
+	"reflect"
 	"testing"
 )
 
@@ -82,7 +83,8 @@ func TestConvertDerivedUnsupportedSlice(t *testing.T) {
 	type derived []int
 
 	_, err := converter{}.ConvertValue(derived{1})
-	if err == nil || err.Error() != "unsupported type mysql.derived, a slice of int" {
+	_, wantErr := driver.DefaultParameterConverter.ConvertValue(derived{1})
+	if err == nil || wantErr == nil || err.Error() != wantErr.Error() {
 		t.Fatal("Unexpected error", err)
 	}
 }
@@ -184,5 +186,26 @@ func TestConvertJSON(t *testing.T) {
 
 	if _, ok := out.(json.RawMessage); !ok {
 		t.Fatalf("json.RawMessage converted, got %#v %T", out, out)
+	}
+}
+
+func TestConvertMySQLSpecificPointers(t *testing.T) {
+	u := ^uint64(0)
+	raw := json.RawMessage("{}")
+	var nilUint *uint64
+	var nilJSON *json.RawMessage
+	for _, tc := range []struct {
+		arg  any
+		want any
+	}{
+		{&u, u},
+		{&raw, raw},
+		{nilUint, nil},
+		{nilJSON, nil},
+	} {
+		got, err := converter{}.ConvertValue(tc.arg)
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("ConvertValue(%T) = %#v, %v; want %#v", tc.arg, got, err, tc.want)
+		}
 	}
 }
