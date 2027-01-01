@@ -153,15 +153,10 @@ func (stmt *mysqlStmt) query(args []driver.Value) (*binaryRows, error) {
 	return rows, err
 }
 
-var jsonType = reflect.TypeFor[json.RawMessage]()
-
 type converter struct{}
 
-// ConvertValue mirrors the reference/default converter in database/sql/driver
-// with _one_ exception.  We support uint64 with their high bit and the default
-// implementation does not.  This function should be kept in sync with
-// database/sql/driver defaultConverter.ConvertValue() except for that
-// deliberate difference.
+// ConvertValue extends the default converter to preserve unsigned integers
+// (including uint64 values with the high bit set) and json.RawMessage.
 func (c converter) ConvertValue(v any) (driver.Value, error) {
 	if driver.IsValue(v) {
 		return v, nil
@@ -175,44 +170,30 @@ func (c converter) ConvertValue(v any) (driver.Value, error) {
 		if driver.IsValue(sv) {
 			return sv, nil
 		}
-		// A value returned from the Valuer interface can be "a type handled by
-		// a database driver's NamedValueChecker interface" so we should accept
-		// uint64 here as well.
+		// A value returned from Valuer may be a type handled by
+		// the driver's NamedValueChecker.
 		if u, ok := sv.(uint64); ok {
 			return u, nil
 		}
 		return nil, fmt.Errorf("non-Value type %T returned from Value", sv)
 	}
+
+	if _, ok := v.(json.RawMessage); ok {
+		return v, nil
+	}
+
 	rv := reflect.ValueOf(v)
 	switch rv.Kind() {
 	case reflect.Ptr:
-		// indirect pointers
 		if rv.IsNil() {
 			return nil, nil
-		} else {
-			return c.ConvertValue(rv.Elem().Interface())
 		}
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return rv.Int(), nil
+		return c.ConvertValue(rv.Elem().Interface())
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		return rv.Uint(), nil
-	case reflect.Float32, reflect.Float64:
-		return rv.Float(), nil
-	case reflect.Bool:
-		return rv.Bool(), nil
-	case reflect.Slice:
-		switch t := rv.Type(); {
-		case t == jsonType:
-			return v, nil
-		case t.Elem().Kind() == reflect.Uint8:
-			return rv.Bytes(), nil
-		default:
-			return nil, fmt.Errorf("unsupported type %T, a slice of %s", v, t.Elem().Kind())
-		}
-	case reflect.String:
-		return rv.String(), nil
 	}
-	return nil, fmt.Errorf("unsupported type %T, a %s", v, rv.Kind())
+
+	return driver.DefaultParameterConverter.ConvertValue(v)
 }
 
 var valuerReflectType = reflect.TypeFor[driver.Valuer]()
