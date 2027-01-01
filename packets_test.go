@@ -520,7 +520,11 @@ func TestHandshakeCollation(t *testing.T) {
 	}{
 		{name: "default", want: defaultCollationID},
 		{name: "known", collation: "utf8mb4_unicode_ci", want: 224},
+		// Collation names are case-insensitive in MySQL.
+		{name: "known upper case", collation: "UTF8MB4_UNICODE_CI", want: 224},
+		{name: "known mixed case", collation: "utf8mb4_Unicode_CI", want: 224},
 		{name: "known with charset", charsets: []string{"utf8mb4"}, collation: "utf8mb4_unicode_ci", want: 224},
+		{name: "known upper case with charset", charsets: []string{"utf8mb4"}, collation: "UTF8MB4_UNICODE_CI", want: 224},
 		{name: "unknown with charset", charsets: []string{"utf8mb4"}, collation: "utf8mb4_0900_as_ci", want: defaultCollationID},
 		{name: "unknown", collation: "utf8mb4_0900_as_ci", wantErr: true},
 	} {
