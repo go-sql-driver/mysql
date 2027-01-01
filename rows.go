@@ -139,7 +139,7 @@ func (rows *mysqlRows) convertTinyInt1ToBool(dest []driver.Value) {
 func (rows *mysqlRows) Close() (err error) {
 	rows.rawCols = nil
 	if f := rows.finish; f != nil {
-		f()
+		defer f()
 		rows.finish = nil
 	}
 
