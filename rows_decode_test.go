@@ -50,6 +50,7 @@ func TestRowsDecodedValues(t *testing.T) {
 		{mysqlField{fieldType: fieldTypeYear}, []byte("2026"), []byte{0xea, 7}, int64(2026), int64(2026)},
 		{mysqlField{fieldType: fieldTypeLong, flags: flagUnsigned}, []byte("4294967295"), []byte{255, 255, 255, 255}, int64(4294967295), int64(4294967295)},
 		{mysqlField{fieldType: fieldTypeInt24}, []byte("-42"), binary.LittleEndian.AppendUint32(nil, 0xffffffd6), int64(-42), int64(-42)},
+		{mysqlField{fieldType: fieldTypeLongLong}, []byte("123456789012345678"), binary.LittleEndian.AppendUint64(nil, 123456789012345678), int64(123456789012345678), int64(123456789012345678)},
 		{mysqlField{fieldType: fieldTypeLongLong}, []byte("-9223372036854775808"), binary.LittleEndian.AppendUint64(nil, 1<<63), int64(math.MinInt64), int64(math.MinInt64)},
 		{mysqlField{fieldType: fieldTypeLongLong, flags: flagUnsigned}, []byte("42"), binary.LittleEndian.AppendUint64(nil, 42), int64(42), int64(42)},
 		{mysqlField{fieldType: fieldTypeLongLong, flags: flagUnsigned}, []byte("9223372036854775807"), binary.LittleEndian.AppendUint64(nil, math.MaxInt64), int64(math.MaxInt64), int64(math.MaxInt64)},
