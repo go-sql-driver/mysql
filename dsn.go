@@ -464,7 +464,7 @@ func (cfg *Config) FormatDSN() string {
 
 	// other params
 	for _, param := range cfg.orderedParams() {
-		writeDSNParam(&buf, &hasParam, param, url.QueryEscape(cfg.Params[param]))
+		writeDSNParam(&buf, &hasParam, url.QueryEscape(param), url.QueryEscape(cfg.Params[param]))
 	}
 
 	return buf.String()
@@ -578,12 +578,15 @@ func ParseDSN(dsn string) (cfg *Config, err error) {
 }
 
 // parseDSNParams parses the DSN "query string"
-// Values must be url.QueryEscape'ed
+// Keys and values must be url.QueryEscape'ed
 func parseDSNParams(cfg *Config, params string) (err error) {
 	for v := range strings.SplitSeq(params, "&") {
 		key, value, found := strings.Cut(v, "=")
 		if !found {
 			continue
+		}
+		if key, err = url.QueryUnescape(key); err != nil {
+			return err
 		}
 
 		// cfg params

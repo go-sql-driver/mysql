@@ -630,6 +630,35 @@ func TestAddParamAfterDirectParams(t *testing.T) {
 	}
 }
 
+func TestFormatDSNEscapesParamNames(t *testing.T) {
+	cfg := NewConfig()
+	if err := cfg.Apply(
+		AddParam("a&b", "v"),
+		AddParam("c=d", "w"),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	dsn := cfg.FormatDSN()
+	if got, want := dsn, "/?a%26b=v&c%3Dd=w"; got != want {
+		t.Fatalf("FormatDSN() = %q, want %q", got, want)
+	}
+
+	parsed, err := ParseDSN(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := parsed.Params["a&b"], "v"; got != want {
+		t.Fatalf("Params[%q] = %q, want %q (all params: %v)", "a&b", got, want, parsed.Params)
+	}
+	if got, want := parsed.Params["c=d"], "w"; got != want {
+		t.Fatalf("Params[%q] = %q, want %q (all params: %v)", "c=d", got, want, parsed.Params)
+	}
+	if len(parsed.Params) != 2 {
+		t.Fatalf("len(Params) = %d, want 2 (all params: %v)", len(parsed.Params), parsed.Params)
+	}
+}
+
 func TestDSNParamOrder(t *testing.T) {
 	dsn := "/?aurora_read_replica_read_committed=1&transaction_isolation=%27READ-COMMITTED%27"
 	cfg, err := ParseDSN(dsn)
