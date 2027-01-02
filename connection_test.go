@@ -15,7 +15,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"strings"
 	"testing"
 	"time"
 )
@@ -40,31 +39,31 @@ func TestInterpolateParams(t *testing.T) {
 	}
 }
 
-func TestInterpolateParamsTrailingSQLTooLarge(t *testing.T) {
-	mc := &mysqlConn{
-		buf:              newBuffer(),
-		maxAllowedPacket: 32,
-		cfg: &Config{
-			InterpolateParams: true,
-		},
-	}
+func TestInterpolateParamsMaxAllowedPacket(t *testing.T) {
+	mc := &mysqlConn{buf: newBuffer(), cfg: &Config{InterpolateParams: true}}
+	args := []driver.Value{int64(42)}
 
-	// The argument fits, but the SQL after the last placeholder does not.
-	_, err := mc.interpolateParams("SELECT ?, 'trailing sql that is too long'", []driver.Value{int64(1)})
-	if err != driver.ErrSkip {
-		t.Errorf("Expected driver.ErrSkip, got %v", err)
-	}
+	// Exercise both the per-argument check and the trailing SQL check.
+	for _, suffix := range []string{"", ", 1"} {
+		query := "SELECT ?" + suffix
+		want := "SELECT 42" + suffix
 
-	// Boundary: the interpolated query plus the 4 byte margin must fit exactly.
-	const prefix = "SELECT 1, '"
-	pad := strings.Repeat("x", mc.maxAllowedPacket-4-len(prefix)-1)
-	q, err := mc.interpolateParams("SELECT ?, '"+pad+"'", []driver.Value{int64(1)})
-	if err != nil || len(q)+4 != mc.maxAllowedPacket {
-		t.Errorf("Expected largest allowed query to succeed, got len=%d err=%v", len(q), err)
-	}
-	_, err = mc.interpolateParams("SELECT ?, '"+pad+"x'", []driver.Value{int64(1)})
-	if err != driver.ErrSkip {
-		t.Errorf("Expected driver.ErrSkip one byte over the limit, got %v", err)
+		mc.maxAllowedPacket = 1 + len(want)
+		got, err := mc.interpolateParams(query, args)
+		if err != nil || got != want {
+			t.Errorf("%q at the limit: got (%q, %v), want (%q, nil)", query, got, err, want)
+		}
+
+		// Only the original query fits, so fall back to a prepared statement.
+		mc.maxAllowedPacket = 1 + len(query)
+		if _, err := mc.interpolateParams(query, args); err != driver.ErrSkip {
+			t.Errorf("%q one byte over the limit: got %v, want driver.ErrSkip", query, err)
+		}
+
+		mc.maxAllowedPacket = len(query)
+		if _, err := mc.interpolateParams(query, args); err != ErrPktTooLarge {
+			t.Errorf("%q too large to prepare: got %v, want ErrPktTooLarge", query, err)
+		}
 	}
 }
 
