@@ -53,6 +53,14 @@ var testDSNs = []struct {
 		}),
 	},
 	{
+		in: ":password@tcp(localhost:5555)/dbname",
+		out: newTestConfig(func(cfg *Config) {
+			cfg.Passwd = "password"
+			cfg.Addr = "localhost:5555"
+			cfg.DBName = "dbname"
+		}),
+	},
+	{
 		in: "username:password@protocol(address)/dbname?param=value&columnsWithAlias=true",
 		out: newTestConfig(func(cfg *Config) {
 			cfg.User = "username"
