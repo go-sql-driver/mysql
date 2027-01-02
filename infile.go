@@ -109,7 +109,6 @@ func (mc *okHandler) handleInFileRequest(name string) (err error) {
 	}()
 
 	var rdr io.Reader
-	packetSize := min(mc.maxWriteSize, defaultPacketSize)
 
 	if idx := strings.Index(name, "Reader::"); idx == 0 || (idx > 0 && name[idx-1] == '/') { // io.Reader
 		// The server might return an absolute path. See issue #355.
@@ -138,21 +137,9 @@ func (mc *okHandler) handleInFileRequest(name string) (err error) {
 		fileRegisterLock.RUnlock()
 		if mc.cfg.AllowAllFiles || exists {
 			var file *os.File
-			var fi os.FileInfo
-
 			if file, err = os.Open(name); err == nil {
 				defer deferredClose(&err, file)
-
-				// get file size
-				if fi, err = file.Stat(); err == nil {
-					rdr = file
-					// Only a regular file's size tells how much data it has.
-					// A named pipe or other non-regular file may report 0
-					// even when it has data to read.
-					if size := fi.Size(); fi.Mode().IsRegular() && size >= 0 && size < int64(packetSize) {
-						packetSize = int(size)
-					}
-				}
+				rdr = file
 			}
 		} else {
 			err = fmt.Errorf("local file '%s' is not registered", name)
@@ -160,11 +147,8 @@ func (mc *okHandler) handleInFileRequest(name string) (err error) {
 	}
 
 	// send content packets
-	var data []byte
-
-	// if packetSize == 0, the Reader contains no data
-	if err == nil && packetSize > 0 {
-		data = make([]byte, 4+packetSize)
+	data := make([]byte, 4+min(mc.maxWriteSize, defaultPacketSize))
+	if err == nil {
 		var n int
 		for err == nil {
 			n, err = rdr.Read(data[4:])
@@ -180,9 +164,6 @@ func (mc *okHandler) handleInFileRequest(name string) (err error) {
 	}
 
 	// send empty packet (termination)
-	if data == nil {
-		data = make([]byte, 4)
-	}
 	if ioErr := mc.conn().writePacket(data[:4]); ioErr != nil {
 		return ioErr
 	}
