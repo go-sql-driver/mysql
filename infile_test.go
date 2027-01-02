@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -180,6 +181,71 @@ func TestInfileWriteFailureNotRetryable(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestInfileLocalFile(t *testing.T) {
+	tests := []struct {
+		name         string
+		content      string
+		maxWriteSize int
+		wantPackets  [][]byte
+	}{
+		{
+			name:         "empty",
+			content:      "",
+			maxWriteSize: defaultPacketSize,
+			wantPackets: [][]byte{
+				makePacket(2, nil),
+			},
+		},
+		{
+			name:         "small",
+			content:      "1,x\n",
+			maxWriteSize: defaultPacketSize,
+			wantPackets: [][]byte{
+				makePacket(2, []byte("1,x\n")),
+				makePacket(3, nil),
+			},
+		},
+		{
+			name:         "multi packet",
+			content:      "1,a\n2,b\n",
+			maxWriteSize: 4,
+			wantPackets: [][]byte{
+				makePacket(2, []byte("1,a\n")),
+				makePacket(3, []byte("2,b\n")),
+				makePacket(4, nil),
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			name := filepath.Join(t.TempDir(), "infile.csv")
+			if err := os.WriteFile(name, []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			RegisterLocalFile(name)
+			t.Cleanup(func() { DeregisterLocalFile(name) })
+
+			conn, mc := newRWMockConn(2) // The LOCAL INFILE request was sequence 1.
+			mc.rawConn = conn
+			mc.maxWriteSize = tc.maxWriteSize
+			okSeq := byte(2 + len(tc.wantPackets))
+			conn.data = makePacket(okSeq, []byte{iOK, 0, 0, byte(statusInAutocommit), 0, 0, 0})
+
+			if err := mc.clearResult().handleInFileRequest(name); err != nil {
+				t.Fatal(err)
+			}
+			var want []byte
+			for _, pkt := range tc.wantPackets {
+				want = append(want, pkt...)
+			}
+			if !bytes.Equal(conn.written, want) {
+				t.Fatalf("written = %q, want %q", conn.written, want)
+			}
+		})
 	}
 }
 
