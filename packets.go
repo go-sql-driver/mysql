@@ -1020,48 +1020,39 @@ func (stmt *mysqlStmt) readPrepareResultPacket() (uint16, error) {
 }
 
 // https://dev.mysql.com/doc/dev/mysql-server/latest/page_protocol_com_stmt_send_long_data.html
-func (stmt *mysqlStmt) writeCommandLongData(paramID int, arg []byte) error {
-	maxLen := stmt.mc.maxAllowedPacket - 1
-	pktLen := maxLen
-
-	// After the header (bytes 0-3) follows before the data:
-	// 1 byte command
-	// 4 bytes stmtID
-	// 2 bytes paramID
-	const dataOffset = 1 + 4 + 2
-
-	// Cannot use the write buffer since
-	// a) the buffer is too small
-	// b) it is in use
-	data := make([]byte, 4+1+4+2+len(arg))
-
-	copy(data[4+dataOffset:], arg)
-
-	for argLen := len(arg); argLen > 0; argLen -= pktLen - dataOffset {
-		if dataOffset+argLen < maxLen {
-			pktLen = dataOffset + argLen
-		}
-
-		// Add command byte [1 byte]
-		data[4] = comStmtSendLongData
-
-		// Add stmtID [32 bit]
-		binary.LittleEndian.PutUint32(data[5:], stmt.id)
-
-		// Add paramID [16 bit]
-		binary.LittleEndian.PutUint16(data[9:], uint16(paramID))
-
-		// Send CMD packet
-		err := stmt.mc.writePacket(data[:4+pktLen])
-		// Every COM_LONG_DATA packet reset Packet Sequence
-		stmt.mc.resetSequence()
-		if err == nil {
-			data = data[pktLen-dataOffset:]
-			continue
-		}
-		return err
+func (stmt *mysqlStmt) writeCommandLongData(params []stmtLongData) error {
+	// The connection buffer holds COM_STMT_EXECUTE. Reuse one separate
+	// buffer across all long parameters and chunks of this execution.
+	const dataOffset = 1 + 4 + 2 // command, statement ID, parameter ID
+	var largest int
+	for _, param := range params {
+		largest = max(largest, len(param.data), len(param.text))
 	}
+	chunkSize := min(largest, stmt.mc.maxAllowedPacket-1-dataOffset)
+	data := make([]byte, 4+dataOffset+chunkSize)
+	data[4] = comStmtSendLongData
+	binary.LittleEndian.PutUint32(data[5:], stmt.id)
 
+	for _, param := range params {
+		binary.LittleEndian.PutUint16(data[9:], uint16(param.paramID))
+		for len(param.data) > 0 || len(param.text) > 0 {
+			var n int
+			if param.data != nil {
+				n = copy(data[4+dataOffset:], param.data)
+				param.data = param.data[n:]
+			} else {
+				n = copy(data[4+dataOffset:], param.text)
+				param.text = param.text[n:]
+			}
+
+			err := stmt.mc.writePacket(data[:4+dataOffset+n])
+			// Each COM_STMT_SEND_LONG_DATA starts a new packet sequence.
+			stmt.mc.resetSequence()
+			if err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -1277,13 +1268,8 @@ func (stmt *mysqlStmt) writeExecutePacket(args []driver.Value) error {
 	// after this point so a validation error cannot leave partial long data
 	// associated with the statement on the server.
 	mc.resetSequence()
-	for _, param := range longData {
-		if param.data != nil {
-			err = stmt.writeCommandLongData(param.paramID, param.data)
-		} else {
-			err = stmt.writeCommandLongData(param.paramID, []byte(param.text))
-		}
-		if err != nil {
+	if len(longData) > 0 {
+		if err := stmt.writeCommandLongData(longData); err != nil {
 			if resetErr := stmt.reset(); resetErr != nil {
 				mc.close()
 			}

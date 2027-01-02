@@ -112,6 +112,41 @@ func benchmarkQuery(b *testing.B, compr bool) {
 	}
 }
 
+func BenchmarkWriteExecutePacket(b *testing.B) {
+	blob := make([]byte, 128<<10)
+	text := strings.Repeat("x", len(blob))
+	mixed := make([]driver.Value, 16)
+	for i := 0; i < len(mixed); i += 2 {
+		mixed[i], mixed[i+1] = blob, text
+	}
+
+	for _, tc := range []struct {
+		name string
+		args []driver.Value
+	}{
+		{"Inline", []driver.Value{int64(1), "short"}},
+		{"MixedLongData", mixed},
+		{"SplitString", []driver.Value{strings.Repeat("x", 4<<20)}},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			conn, mc := newRWMockConn(0)
+			mc.maxAllowedPacket = 1 << 20
+			stmt := mysqlStmt{mc: mc, id: 1, paramCount: len(tc.args)}
+			// Size the mock's recording buffer outside the measured loop.
+			if err := stmt.writeExecutePacket(tc.args); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				conn.written = conn.written[:0]
+				if err := stmt.writeExecutePacket(tc.args); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkExec(b *testing.B) {
 	tb := (*TB)(b)
 	db := tb.checkDB(sql.Open(driverNameTest, dsn))
