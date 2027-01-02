@@ -258,6 +258,11 @@ func (mc *mysqlConn) Prepare(query string) (driver.Stmt, error) {
 }
 
 func (mc *mysqlConn) interpolateParams(query string, args []driver.Value) (string, error) {
+	// Both COM_QUERY and COM_STMT_PREPARE need one byte for the command.
+	if len(query)+1 > mc.maxAllowedPacket {
+		return "", ErrPktTooLarge
+	}
+
 	noBackslashEscapes := (mc.status & statusNoBackslashEscapes) != 0
 	const (
 		stateNormal = iota
@@ -431,7 +436,7 @@ func (mc *mysqlConn) interpolateParams(query string, args []driver.Value) (strin
 					return "", driver.ErrSkip
 				}
 
-				if len(buf)+4 > mc.maxAllowedPacket {
+				if len(buf)+1 > mc.maxAllowedPacket {
 					return "", driver.ErrSkip
 				}
 				lastIdx = i + 1
@@ -446,6 +451,9 @@ func (mc *mysqlConn) interpolateParams(query string, args []driver.Value) (strin
 		lastChar = currentChar
 	}
 	buf = append(buf, query[lastIdx:]...)
+	if len(buf)+1 > mc.maxAllowedPacket {
+		return "", driver.ErrSkip
+	}
 	if argPos != len(args) {
 		return "", driver.ErrSkip
 	}

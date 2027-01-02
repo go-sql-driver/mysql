@@ -40,6 +40,34 @@ func TestInterpolateParams(t *testing.T) {
 	}
 }
 
+func TestInterpolateParamsMaxAllowedPacket(t *testing.T) {
+	mc := &mysqlConn{buf: newBuffer(), cfg: &Config{InterpolateParams: true}}
+	args := []driver.Value{int64(42)}
+
+	// Exercise both the per-argument check and the trailing SQL check.
+	for _, suffix := range []string{"", ", 1"} {
+		query := "SELECT ?" + suffix
+		want := "SELECT 42" + suffix
+
+		mc.maxAllowedPacket = 1 + len(want)
+		got, err := mc.interpolateParams(query, args)
+		if err != nil || got != want {
+			t.Errorf("%q at the limit: got (%q, %v), want (%q, nil)", query, got, err, want)
+		}
+
+		// Only the original query fits, so fall back to a prepared statement.
+		mc.maxAllowedPacket = 1 + len(query)
+		if _, err := mc.interpolateParams(query, args); err != driver.ErrSkip {
+			t.Errorf("%q one byte over the limit: got %v, want driver.ErrSkip", query, err)
+		}
+
+		mc.maxAllowedPacket = len(query)
+		if _, err := mc.interpolateParams(query, args); err != ErrPktTooLarge {
+			t.Errorf("%q too large to prepare: got %v, want ErrPktTooLarge", query, err)
+		}
+	}
+}
+
 func TestInterpolateParamsJSONRawMessage(t *testing.T) {
 	mc := &mysqlConn{
 		buf:              newBuffer(),
