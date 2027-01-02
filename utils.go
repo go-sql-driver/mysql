@@ -541,13 +541,13 @@ func readLengthEncodedString(b []byte) ([]byte, bool, int, error) {
 		return b[n:n], isNull, n, nil
 	}
 
-	n += int(num)
-
-	// Check data length
-	if len(b) >= n {
-		return b[n-int(num) : n : n], false, n, nil
+	// Check data length. Compare as uint64: the length comes from the server
+	// and can be too large to add to n as an int.
+	if num > uint64(len(b)-n) {
+		return nil, false, n, io.EOF
 	}
-	return nil, false, n, io.EOF
+	n += int(num)
+	return b[n-int(num) : n : n], false, n, nil
 }
 
 // returns the number of bytes skipped and an error, in case the string is
@@ -566,13 +566,11 @@ func skipLengthEncodedString(b []byte) (int, error) {
 		return n, nil
 	}
 
-	n += int(num)
-
-	// Check data length
-	if len(b) >= n {
-		return n, nil
+	// Check data length, as in readLengthEncodedString.
+	if num > uint64(len(b)-n) {
+		return n, io.EOF
 	}
-	return n, io.EOF
+	return n + int(num), nil
 }
 
 // returns the number read, whether the value is NULL and the number of bytes read
